@@ -2193,6 +2193,7 @@ function AppInner() {
                     <Text style={styles.emptyStateSubtitle}>Log your first session this week and Lume will track your progress here.</Text>
                   </View>
                 ) : (
+                <>
                 <View style={styles.weeklySummaryRow}>
                   <View style={styles.weeklySummaryStat}>
                     <Text style={styles.weeklySummaryValue}>
@@ -2265,6 +2266,7 @@ function AppInner() {
                     </View>
                   );
                 })()}
+                </>
                 )}
               </View>
 
