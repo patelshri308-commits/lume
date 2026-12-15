@@ -1,0 +1,39 @@
+# Keeps the free-tier Supabase project from auto-pausing after ~7 days idle.
+# Runs a tiny read query through the REST API every 3 days.
+#
+# Setup (one time): GitHub repo → Settings → Secrets and variables → Actions:
+#   SUPABASE_URL       = https://<project-ref>.supabase.co
+#   SUPABASE_ANON_KEY  = the anon/publishable key (same one the app ships with)
+#
+# With RLS on and no anon policy, the query returns [] — that's expected;
+# the point is that it reaches Postgres.
+#
+# Note: GitHub disables scheduled workflows after 60 days with no repo commits.
+# If that happens, re-enable it from the Actions tab.
+
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: "0 12 */3 * *"   # 12:00 UTC every 3rd day
+  workflow_dispatch:          # "Run workflow" button for manual testing
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          status=$(curl -s -o /dev/null -w "%{http_code}" \
+            "$SUPABASE_URL/rest/v1/user_profiles?select=user_id&limit=1" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY")
+          echo "HTTP $status"
+          if [ "$status" != "200" ]; then
+            echo "::error::Supabase returned $status — project may be paused or misconfigured"
+            exit 1
+          fi
