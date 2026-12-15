@@ -32,6 +32,42 @@ from app.services.nutrition_service import _fetch_nutrition, _profile_for_query,
 from app.services.query_classifier import QueryClass, classify
 from app.services.query_parser import parse
 from app.services.query_router import route_food_query
+from app.services.verified_foods import _VERIFIED_FOODS, verified_entry_for_query
+
+
+# ============================================================
+# Shared fixtures
+# ============================================================
+
+# A profiled generic food that is deliberately NOT in the verified registry.
+# Tests that need the real USDA HTTP / dataType / scoring path use this food.
+# TestVerifiedFastPath.test_usda_path_food_is_not_verified guards the
+# assumption, so adding it to verified_foods.py fails loudly instead of
+# silently skipping the USDA path.
+NON_VERIFIED_FOOD = "lentils"
+
+
+@pytest.fixture(autouse=True)
+def _clear_nutrition_cache():
+    """_fetch_nutrition is lru_cached, so a result from one test must not leak into the next."""
+    _fetch_nutrition.cache_clear()
+    yield
+    _fetch_nutrition.cache_clear()
+
+
+@pytest.fixture
+def bypass_verified_registry():
+    """
+    Send a query through the USDA search and profile scoring path even if the
+    food is in the verified registry.
+
+    Common foods normally return pinned verified entries (phase 8C) and never
+    reach USDA.  Their GenericFoodProfile avoid_terms and prefer_terms are still
+    the fallback if an entry is removed, and they cover profile aliases the
+    registry does not, so the profile tests keep exercising them here.
+    """
+    with patch("app.services.nutrition_service._verified_entry_for_query", return_value=None):
+        yield
 
 
 # ============================================================
@@ -370,8 +406,8 @@ class TestNutritionLogic:
         assert result["protein"] == pytest.approx(31.0)
         assert result["serving_description"] == "100 g"
 
-    def test_tablespoon_unit_uses_food_specific_weight(self):
-        """Tablespoons must convert to grams instead of multiplying per-100g nutrition."""
+    def test_tablespoon_unit_uses_food_specific_weight(self, bypass_verified_registry):
+        """On the USDA path, tablespoons must convert to grams via the food profile."""
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_response(
                        "Peanut butter, creamy", "SR Legacy",
@@ -383,7 +419,7 @@ class TestNutritionLogic:
         assert result["calories"] == pytest.approx(632.0 * scale, rel=0.01)
         assert result["serving_description"] == "2 tbsp"
 
-    def test_generic_profile_penalizes_wrong_salmon_form(self):
+    def test_generic_profile_penalizes_wrong_salmon_form(self, bypass_verified_registry):
         """Plain salmon should prefer cooked fish over salmon oil."""
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_multi_response(
@@ -395,7 +431,7 @@ class TestNutritionLogic:
         assert result["source_name"] == "Fish, salmon, Atlantic, cooked"
         assert result["calories"] == pytest.approx(206.0)
 
-    def test_whole_milk_profile_penalizes_cheese(self):
+    def test_whole_milk_profile_penalizes_cheese(self, bypass_verified_registry):
         """Whole milk should not select adjacent dairy products."""
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_multi_response(
@@ -408,7 +444,7 @@ class TestNutritionLogic:
         assert result["source_name"] == "Milk, whole"
         assert result["calories"] == pytest.approx(61.0 * 2.44, rel=0.01)
 
-    def test_almonds_profile_uses_usda_nuts_query(self):
+    def test_almonds_profile_uses_usda_nuts_query(self, bypass_verified_registry):
         """Plain almonds should use USDA nut data instead of an estimated fallback."""
         captured_params: list[dict] = []
 
@@ -435,9 +471,8 @@ class TestNutritionLogic:
         assert result["source_name"] == "Eggs, Grade A, Large, egg whole"
         assert result["calories"] == pytest.approx(148.0)
 
-    def test_zero_nutrient_candidate_is_rejected(self):
+    def test_zero_nutrient_candidate_is_rejected(self, bypass_verified_registry):
         """A zero-filled branded candidate must not beat a valid SR Legacy entry."""
-        # Salmon is non-verified so the USDA path is exercised here.
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_multi_response(
                        ("SALMON", "Branded", 0.0, 0.0, 0.0, 0.0),
@@ -450,7 +485,7 @@ class TestNutritionLogic:
 
     # ── Phase 3: generic food source selection ────────────────────────────────
 
-    def test_pasta_profile_penalizes_gluten_free_corn_pasta(self):
+    def test_pasta_profile_penalizes_gluten_free_corn_pasta(self, bypass_verified_registry):
         """Plain pasta should prefer cooked enriched pasta over gluten-free corn pasta."""
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_multi_response(
@@ -472,7 +507,7 @@ class TestNutritionLogic:
         assert result["source_name"] == "Rice, white, cooked, as ingredient"
         assert result["calories"] == pytest.approx(205.4, rel=0.01)
 
-    def test_olive_oil_profile_penalizes_mixed_oil_blend(self):
+    def test_olive_oil_profile_penalizes_mixed_oil_blend(self, bypass_verified_registry):
         """Olive oil query should prefer pure olive oil over mixed-oil blends."""
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_multi_response(
@@ -489,7 +524,7 @@ class TestNutritionLogic:
 
     # ── Phase 7A: avoid_term gap fixes ───────────────────────────────────────
 
-    def test_broccoli_profile_penalizes_chinese_broccoli(self):
+    def test_broccoli_profile_penalizes_chinese_broccoli(self, bypass_verified_registry):
         """Plain broccoli should prefer regular cooked broccoli over Chinese broccoli (gai lan)."""
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_multi_response(
@@ -503,7 +538,7 @@ class TestNutritionLogic:
             "penalised by the 'chinese' avoid_term so regular cooked broccoli wins."
         )
 
-    def test_oatmeal_profile_penalizes_multigrain(self):
+    def test_oatmeal_profile_penalizes_multigrain(self, bypass_verified_registry):
         """Plain oatmeal should prefer plain cooked oatmeal over multigrain oatmeal."""
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_multi_response(
@@ -517,7 +552,7 @@ class TestNutritionLogic:
             "penalised by the 'multigrain' avoid_term so plain cooked oatmeal wins."
         )
 
-    def test_ground_beef_profile_penalizes_frozen_patties(self):
+    def test_ground_beef_profile_penalizes_frozen_patties(self, bypass_verified_registry):
         """Ground beef should prefer loose cooked beef over frozen formed patties."""
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_multi_response(
@@ -531,7 +566,7 @@ class TestNutritionLogic:
             "must both be caught by avoid_terms so loose cooked ground beef wins."
         )
 
-    def test_sweet_potato_profile_penalizes_frozen(self):
+    def test_sweet_potato_profile_penalizes_frozen(self, bypass_verified_registry):
         """Sweet potato should prefer fresh baked over frozen cooked."""
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_multi_response(
@@ -545,7 +580,7 @@ class TestNutritionLogic:
             "so fresh baked sweet potato wins."
         )
 
-    def test_brown_rice_profile_penalizes_parboiled(self):
+    def test_brown_rice_profile_penalizes_parboiled(self, bypass_verified_registry):
         """Brown rice should prefer plain long-grain cooked over parboiled/branded variants."""
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_multi_response(
@@ -559,7 +594,7 @@ class TestNutritionLogic:
             "so plain long-grain brown rice wins."
         )
 
-    def test_pasta_profile_penalizes_homemade_egg_pasta(self):
+    def test_pasta_profile_penalizes_homemade_egg_pasta(self, bypass_verified_registry):
         """Plain pasta should prefer enriched cooked pasta over homemade egg pasta."""
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_multi_response(
@@ -575,7 +610,7 @@ class TestNutritionLogic:
 
     # ── Phase 7B: broccoli raab fix ───────────────────────────────────────────
 
-    def test_broccoli_profile_penalizes_raab(self):
+    def test_broccoli_profile_penalizes_raab(self, bypass_verified_registry):
         """Plain broccoli should prefer regular cooked broccoli over broccoli raab."""
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_multi_response(
@@ -624,9 +659,10 @@ class TestNutritionLogic:
         """Foods absent from the verified registry must still use the USDA search path."""
         with patch("app.services.nutrition_service.httpx.get",
                    return_value=_usda_response(
-                       "Broccoli, cooked, boiled, drained", "SR Legacy", 35.0, 2.4, 7.2, 0.4
+                       "Lentils, mature seeds, cooked, boiled, without salt", "SR Legacy",
+                       116.0, 9.0, 20.1, 0.4
                    )) as mock_http:
-            result = get_nutrition("broccoli", prefer_generic=True)
+            result = get_nutrition(NON_VERIFIED_FOOD, prefer_generic=True)
         mock_http.assert_called_once()
         assert result.get("source_type") != "verified_generic"
 
@@ -887,12 +923,12 @@ class TestGenericFoodDataTypeFilter:
         def capture_get(url, *, params=None, timeout=None, **kw):
             captured_params.append(dict(params or {}))
             return _usda_response(
-                "Broccoli, cooked, boiled, drained", "SR Legacy", 35.0
+                "Lentils, mature seeds, cooked, boiled, without salt", "SR Legacy", 116.0
             )
 
-        # Use broccoli (non-verified) so the USDA HTTP call actually fires.
+        # Use a non-verified food so the USDA HTTP call actually fires.
         with patch("app.services.nutrition_service.httpx.get", side_effect=capture_get):
-            _fetch_nutrition("broccoli", prefer_generic=True)
+            _fetch_nutrition(NON_VERIFIED_FOOD, prefer_generic=True)
 
         assert captured_params, "httpx.get was never called"
         sent = captured_params[0]
@@ -941,8 +977,8 @@ class TestGenericFoodDataTypeFilter:
         bad_resp.status_code = 400
 
         good_resp = _usda_response(
-            "Broccoli, cooked, boiled, drained",
-            "SR Legacy", 35.0, protein=2.4, carbs=7.2, fat=0.4
+            "Lentils, mature seeds, cooked, boiled, without salt",
+            "SR Legacy", 116.0, protein=9.0, carbs=20.1, fat=0.4
         )
 
         captured_params: list[dict] = []
@@ -951,15 +987,15 @@ class TestGenericFoodDataTypeFilter:
             captured_params.append(dict(params or {}))
             return bad_resp if len(captured_params) == 1 else good_resp
 
-        # Use broccoli (non-verified) so both USDA calls actually fire.
+        # Use a non-verified food so both USDA calls actually fire.
         with patch("app.services.nutrition_service.httpx.get", side_effect=capture_get):
-            result = _fetch_nutrition("broccoli", prefer_generic=True)
+            result = _fetch_nutrition(NON_VERIFIED_FOOD, prefer_generic=True)
 
         assert len(captured_params) == 2
         assert "dataType" in captured_params[0]
         assert "dataType" not in captured_params[1]
         assert result["is_estimated"] is False
-        assert result["calories"] == pytest.approx(35.0)
+        assert result["calories"] == pytest.approx(116.0)
 
     def test_branded_only_pool_triggers_fallback_without_filter(self):
         """
@@ -1973,3 +2009,55 @@ class TestOFFServingScaling:
             f"Expected 250–520 kcal for turkey sandwich on rye, got {result['calories']}"
         )
         assert result.get("is_estimated") is False
+
+
+# ============================================================
+# Verified registry fast path (phase 8C)
+# ============================================================
+
+class TestVerifiedFastPath:
+    """
+    Common whole foods are answered from the pinned verified registry without
+    any USDA call.  These tests encode that contract for the foods whose older
+    tests assumed a USDA lookup (issue 21).
+    """
+
+    @pytest.mark.parametrize("food", [
+        "salmon",
+        "whole milk",
+        "almonds",
+        "broccoli",
+        "oatmeal",
+        "ground beef",
+        "sweet potato",
+        "brown rice",
+        "peanut butter",
+    ])
+    def test_common_food_uses_verified_entry_without_usda(self, food: str):
+        entry = _VERIFIED_FOODS[food]
+        with patch("app.services.nutrition_service.httpx.get") as mock_http:
+            result = route_food_query(food)
+
+        mock_http.assert_not_called()
+        assert result["source_type"] == "verified_generic"
+        assert result["source_name"] == entry.source_name
+        assert result["is_estimated"] is False
+        assert result["calories"] == pytest.approx(
+            entry.calories_per_100g * entry.default_grams / 100, rel=0.01
+        )
+
+    def test_verified_peanut_butter_tablespoons_use_unit_grams(self):
+        """2 tbsp peanut butter = 2 x 16 g of the pinned 588 kcal/100g entry."""
+        entry = _VERIFIED_FOODS["peanut butter"]
+        with patch("app.services.nutrition_service.httpx.get") as mock_http:
+            result = route_food_query("2 tbsp peanut butter")
+
+        mock_http.assert_not_called()
+        assert result["source_type"] == "verified_generic"
+        assert result["calories"] == pytest.approx(entry.calories_per_100g * 32 / 100, rel=0.01)
+        assert result["serving_description"] == "2 tbsp"
+
+    def test_usda_path_food_is_not_verified(self):
+        """The food used for USDA HTTP and dataType coverage must stay out of the registry."""
+        assert verified_entry_for_query(NON_VERIFIED_FOOD) is None
+        assert _profile_for_query(NON_VERIFIED_FOOD) is not None
