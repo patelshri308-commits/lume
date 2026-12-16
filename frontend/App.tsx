@@ -2526,8 +2526,7 @@ function AppInner() {
             <Ionicons name="list-outline" size={22} color="rgba(26,26,20,0.5)" />
           </TouchableOpacity>
           <TextInput
-            placeholder="e.g. banana, grilled chicken..."
-            placeholderTextColor="#aaa"
+            accessibilityLabel="Search foods"
             value={query}
             onChangeText={setQuery}
             onSubmitEditing={searchAndLog}
