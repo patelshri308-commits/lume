@@ -1352,6 +1352,8 @@ function AppInner() {
   // ── Tracker screen (logged in) ──────────────────────────────────────────────
   // profile is guaranteed non-null here (the setup gate above would have caught it).
   const calorieGoal = profile ? computeCalorieTarget(profile) : CALORIE_GOAL;
+  // Single source of truth for macro targets across rings, macro boxes and insight card.
+  const macroTargets = computeMacroTargets(calorieGoal);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -1547,7 +1549,7 @@ function AppInner() {
           <Text style={styles.sectionLabel}>DAILY SUMMARY</Text>
           {summaryLoading && <Text style={styles.searchingText}>Loading summary...</Text>}
           {!summaryLoading && summary && (
-            <TotalsRadialRings summary={summary} selectedDate={selectedDate} goal={calorieGoal} />
+            <TotalsRadialRings summary={summary} selectedDate={selectedDate} goal={calorieGoal} macroTargets={macroTargets} />
           )}
           {!summaryLoading && summary && (
             <CalorieProgressBar consumed={summary.total_calories} goal={calorieGoal} />
@@ -1557,13 +1559,14 @@ function AppInner() {
               protein={summary.total_protein}
               carbs={summary.total_carbs}
               fat={summary.total_fat}
-              calorieGoal={calorieGoal}
+              targets={macroTargets}
             />
           )}
           {!summaryLoading && summary && weeklyData.length > 0 && (
             <DailyInsight
               summary={summary}
               calorieGoal={calorieGoal}
+              proteinTarget={macroTargets.protein}
               weeklyData={weeklyData}
             />
           )}
@@ -3116,7 +3119,6 @@ function MacroItem({ label, value, unit }: { label: string; value: string; unit:
 // Hardcoded macro targets — backend is unchanged.
 // ---------------------------------------------------------------------------
 const CALORIE_GOAL   = 2000;
-const MACRO_TARGETS  = { protein: 140, carbs: 220, fat: 70 };
 
 // ---------------------------------------------------------------------------
 // WaterIntakeScreen
@@ -3895,16 +3897,16 @@ function WaterIntakeScreen({ onBack }: { onBack: () => void }) {
 // ---------------------------------------------------------------------------
 // TotalsRadialRings
 // ---------------------------------------------------------------------------
-function TotalsRadialRings({ summary, selectedDate, goal = CALORIE_GOAL }: { summary: DailySummary; selectedDate: string; goal?: number }) {
+function TotalsRadialRings({ summary, selectedDate, goal = CALORIE_GOAL, macroTargets }: { summary: DailySummary; selectedDate: string; goal?: number; macroTargets: MacroTargets }) {
   const { total_calories, total_protein, total_carbs, total_fat, entries_count } = summary;
   const calPct = Math.min(1, total_calories / goal);
   const pctLabel = `${Math.round(calPct * 100)}%`;
   const isToday = selectedDate === localToday();
 
   const rings = [
-    { label: "Protein", value: total_protein, target: MACRO_TARGETS.protein, r: 78, color: "#8B5A0F" },
-    { label: "Carbs",   value: total_carbs,   target: MACRO_TARGETS.carbs,   r: 64, color: "#1A1A14" },
-    { label: "Fat",     value: total_fat,     target: MACRO_TARGETS.fat,     r: 50, color: "#C48A1A" },
+    { label: "Protein", value: total_protein, target: macroTargets.protein, r: 78, color: "#8B5A0F" },
+    { label: "Carbs",   value: total_carbs,   target: macroTargets.carbs,   r: 64, color: "#1A1A14" },
+    { label: "Fat",     value: total_fat,     target: macroTargets.fat,     r: 50, color: "#C48A1A" },
   ];
 
   return (
@@ -9942,7 +9944,9 @@ const calorieBarStyles = StyleSheet.create({
 
 // ── MacroPills ────────────────────────────────────────────────────────────────
 
-const computeMacroTargets = (calorieGoal: number) => ({
+type MacroTargets = { protein: number; carbs: number; fat: number };
+
+const computeMacroTargets = (calorieGoal: number): MacroTargets => ({
   protein: Math.round(calorieGoal * 0.30 / 4),
   carbs:   Math.round(calorieGoal * 0.40 / 4),
   fat:     Math.round(calorieGoal * 0.30 / 9),
@@ -10003,15 +10007,13 @@ function MacroPills({
   protein,
   carbs,
   fat,
-  calorieGoal,
+  targets,
 }: {
   protein: number;
   carbs: number;
   fat: number;
-  calorieGoal: number;
+  targets: MacroTargets;
 }) {
-  const targets = computeMacroTargets(calorieGoal);
-
   return (
     <View style={macroPillStyles.row}>
       <MacroPill label="Protein" consumed={protein} target={targets.protein} />
@@ -10097,9 +10099,9 @@ type DailyInsightResult = {
 function getDailyInsight(
   summary: { total_calories: number; total_protein: number },
   calorieGoal: number,
+  proteinTarget: number,
   weeklyData: { date: string; total_calories: number }[],
 ): DailyInsightResult {
-  const proteinTarget = computeMacroTargets(calorieGoal).protein;
   const loggedDays    = weeklyData.filter(d => d.total_calories > 0);
   const avgCalories   = loggedDays.length > 0
     ? loggedDays.reduce((s, d) => s + d.total_calories, 0) / loggedDays.length
@@ -10148,13 +10150,15 @@ function getDailyInsight(
 function DailyInsight({
   summary,
   calorieGoal,
+  proteinTarget,
   weeklyData,
 }: {
   summary: { total_calories: number; total_protein: number };
   calorieGoal: number;
+  proteinTarget: number;
   weeklyData: { date: string; total_calories: number }[];
 }) {
-  const { icon, title, text, isWarning } = getDailyInsight(summary, calorieGoal, weeklyData);
+  const { icon, title, text, isWarning } = getDailyInsight(summary, calorieGoal, proteinTarget, weeklyData);
   const tint = isWarning ? "#92400E" : "#1A1A14";
 
   return (
