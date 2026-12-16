@@ -9948,38 +9948,53 @@ const computeMacroTargets = (calorieGoal: number) => ({
   fat:     Math.round(calorieGoal * 0.30 / 9),
 });
 
-const MACRO_COLORS = {
-  protein: { track: "#E8F5E9", fill: "#66BB6A", over: "#E57373" },
-  carbs:   { track: "#FFF8E1", fill: "#FFD54F", over: "#E57373" },
-  fat:     { track: "#FCE4EC", fill: "#F06292", over: "#E57373" },
-};
+const MACRO_FILL      = "#F5D834";
+const MACRO_FILL_OVER = "#C62828";
 
 function MacroPill({
   label,
   consumed,
   target,
-  colors,
 }: {
   label: string;
   consumed: number;
   target: number;
-  colors: { track: string; fill: string; over: string };
 }) {
-  const pct      = target > 0 ? Math.min(1, consumed / target) : 0;
-  const over     = consumed > target;
-  const fillColor = over ? colors.over : colors.fill;
+  const consumedRounded = Math.round(consumed);
+  const pct  = target > 0 ? Math.min(1, consumed / target) : 0;
+  const over = consumedRounded > target;
 
   return (
-    <View style={macroPillStyles.pill}>
-      <View style={macroPillStyles.pillHeader}>
-        <Text style={macroPillStyles.label}>{label}</Text>
-        <Text style={[macroPillStyles.value, over && macroPillStyles.valueOver]}>
-          {Math.round(consumed)}<Text style={macroPillStyles.target}>/{target}g</Text>
-        </Text>
+    <View
+      style={macroPillStyles.col}
+      accessible
+      accessibilityLabel={
+        over
+          ? `${label}, ${consumedRounded} of ${target} grams, ${consumedRounded - target} grams over`
+          : `${label}, ${consumedRounded} of ${target} grams`
+      }
+    >
+      <Text style={macroPillStyles.value} numberOfLines={1} adjustsFontSizeToFit>
+        {consumedRounded}
+        <Text style={macroPillStyles.unit}>{"\u200Ag"}</Text>
+      </Text>
+      <View style={macroPillStyles.bar}>
+        <View style={macroPillStyles.track} />
+        {pct > 0 && (
+          <View
+            style={[
+              macroPillStyles.fill,
+              { width: `${pct * 100}%` as any, backgroundColor: over ? MACRO_FILL_OVER : MACRO_FILL },
+            ]}
+          />
+        )}
       </View>
-      <View style={[macroPillStyles.track, { backgroundColor: colors.track }]}>
-        <View style={[macroPillStyles.fill, { width: `${Math.round(pct * 100)}%` as any, backgroundColor: fillColor }]} />
-      </View>
+      <Text style={macroPillStyles.label}>{label}</Text>
+      {over ? (
+        <Text style={[macroPillStyles.sub, macroPillStyles.subOver]}>{consumedRounded - target}g over</Text>
+      ) : (
+        <Text style={macroPillStyles.sub}>of {target}g</Text>
+      )}
     </View>
   );
 }
@@ -9999,63 +10014,74 @@ function MacroPills({
 
   return (
     <View style={macroPillStyles.row}>
-      <MacroPill label="Protein" consumed={protein} target={targets.protein} colors={MACRO_COLORS.protein} />
-      <MacroPill label="Carbs"   consumed={carbs}   target={targets.carbs}   colors={MACRO_COLORS.carbs}   />
-      <MacroPill label="Fat"     consumed={fat}      target={targets.fat}     colors={MACRO_COLORS.fat}     />
+      <MacroPill label="Protein" consumed={protein} target={targets.protein} />
+      <MacroPill label="Carbs"   consumed={carbs}   target={targets.carbs}   />
+      <MacroPill label="Fat"     consumed={fat}     target={targets.fat}     />
     </View>
   );
 }
 
+// "Underline" design: no card chrome, big number, hairline + yellow fill.
 const macroPillStyles = StyleSheet.create({
   row: {
     flexDirection: "row",
-    gap: 8,
-    marginTop: 10,
-    marginBottom: 4,
+    gap: 20,
+    marginTop: 18,
+    marginBottom: 18,
   },
-  pill: {
+  col: {
     flex: 1,
-    backgroundColor: "#FAFAF5",
-    borderRadius: 12,
-    padding: 10,
-  },
-  pillHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "baseline",
-    marginBottom: 6,
-  },
-  label: {
-    fontFamily: "Inter-Variable",
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    fontWeight: "600",
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
+    alignItems: "flex-start",
   },
   value: {
-    fontFamily: "Inter-Variable",
-    fontSize: 12,
+    fontFamily: "Chillax-SemiBold",
+    fontSize: 36,
+    lineHeight: 38,
+    letterSpacing: -1.2,
     color: "#1A1A14",
-    fontWeight: "700",
   },
-  valueOver: {
-    color: "#E57373",
-  },
-  target: {
+  // Inter, not Chillax: Chillax's "g" reads like a 9 next to digits.
+  unit: {
     fontFamily: "Inter-Variable",
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    fontWeight: "400",
+    fontSize: 18,
+    fontWeight: "500",
+    letterSpacing: 0,
+    color: "#1A1A14",
+  },
+  bar: {
+    alignSelf: "stretch",
+    height: 6,
+    marginTop: 6,
+    marginBottom: 9,
+    justifyContent: "center",
   },
   track: {
-    height: 5,
-    borderRadius: 3,
-    overflow: "hidden",
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 2.5,
+    height: 1,
+    backgroundColor: "rgba(26,26,20,0.28)",
   },
   fill: {
-    height: 5,
+    height: 6,
     borderRadius: 3,
+  },
+  label: {
+    fontFamily: "Chillax-Medium",
+    fontSize: 14,
+    lineHeight: 18,
+    color: "#1A1A14",
+  },
+  sub: {
+    fontFamily: "Inter-Variable",
+    fontSize: 12,
+    lineHeight: 16,
+    color: "rgba(26,26,20,0.66)",
+  },
+  subOver: {
+    color: MACRO_FILL_OVER,
+    fontWeight: "600",
   },
 });
 
