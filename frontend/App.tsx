@@ -3967,7 +3967,7 @@ function TotalsRadialRings({ summary, selectedDate, goal = CALORIE_GOAL }: { sum
           <View style={styles.ringsCenterLabel}>
             <Text style={styles.ringsCenterCals}>{Math.round(total_calories).toLocaleString()}</Text>
             <Text style={styles.ringsCenterUnit}>kcal</Text>
-            <Text style={styles.ringsCenterGoal}>/{(goal / 1000).toFixed(1)}k goal</Text>
+            <Text style={styles.ringsCenterGoal}>{Math.round(goal).toLocaleString()} goal</Text>
           </View>
         </View>
 
@@ -4766,9 +4766,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: "rgba(26,26,20,0.45)",
     marginTop: 2,
-    backgroundColor: "#fff",
-    borderColor: "#F5D834",
-    borderWidth: 1,
   },
   ringsLegend: {
     flex: 1,
