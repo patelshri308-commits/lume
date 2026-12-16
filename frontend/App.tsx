@@ -10061,11 +10061,18 @@ const macroPillStyles = StyleSheet.create({
 
 // ── DailyInsight ──────────────────────────────────────────────────────────────
 
+type DailyInsightResult = {
+  title: string;
+  text: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  isWarning: boolean;
+};
+
 function getDailyInsight(
   summary: { total_calories: number; total_protein: number },
   calorieGoal: number,
   weeklyData: { date: string; total_calories: number }[],
-): { text: string; icon: string } {
+): DailyInsightResult {
   const proteinTarget = computeMacroTargets(calorieGoal).protein;
   const loggedDays    = weeklyData.filter(d => d.total_calories > 0);
   const avgCalories   = loggedDays.length > 0
@@ -10074,30 +10081,40 @@ function getDailyInsight(
 
   if (avgCalories !== null && avgCalories > calorieGoal + 200) {
     return {
-      icon: "📈",
+      icon: "warning-outline",
+      isWarning: true,
+      title: "Over your calorie goal",
       text: `You've averaged ${Math.round(avgCalories - calorieGoal)} kcal over your goal this week.`,
     };
   }
   if (avgCalories !== null && avgCalories < calorieGoal - 300) {
     return {
-      icon: "⚠️",
+      icon: "warning-outline",
+      isWarning: true,
+      title: "Under your calorie goal",
       text: `You've been under your calorie goal this week — make sure you're eating enough.`,
     };
   }
   if (summary.total_protein < proteinTarget - 20) {
     return {
-      icon: "💪",
-      text: `Protein is running low today (${Math.round(summary.total_protein)}g of ${proteinTarget}g). Consider a high-protein snack.`,
+      icon: "warning-outline",
+      isWarning: true,
+      title: "Protein is running low",
+      text: `${Math.round(summary.total_protein)}g of ${proteinTarget}g today. Consider a high-protein snack.`,
     };
   }
   if (Math.abs(summary.total_calories - calorieGoal) <= 100) {
     return {
-      icon: "✅",
+      icon: "checkmark-circle-outline",
+      isWarning: false,
+      title: "Right on track",
       text: `You're right on track with your calorie goal today.`,
     };
   }
   return {
-    icon: "📊",
+    icon: "analytics-outline",
+    isWarning: false,
+    title: "Keep logging",
     text: `Keep logging to see your weekly trends.`,
   };
 }
@@ -10111,36 +10128,48 @@ function DailyInsight({
   calorieGoal: number;
   weeklyData: { date: string; total_calories: number }[];
 }) {
-  const { icon, text } = getDailyInsight(summary, calorieGoal, weeklyData);
+  const { icon, title, text, isWarning } = getDailyInsight(summary, calorieGoal, weeklyData);
+  const tint = isWarning ? "#92400E" : "#1A1A14";
 
   return (
-    <View style={insightStyles.container}>
-      <Text style={insightStyles.icon}>{icon}</Text>
-      <Text style={insightStyles.text}>{text}</Text>
+    <View style={[insightStyles.card, isWarning ? insightStyles.cardWarning : insightStyles.cardNeutral]}>
+      <Ionicons name={icon} size={17} color={isWarning ? tint : "#C48A1A"} />
+      <View style={{ flex: 1 }}>
+        <Text style={[insightStyles.title, { color: tint }]}>{title}</Text>
+        <Text style={[insightStyles.body, { color: isWarning ? tint : COLORS.textSecondary }]}>{text}</Text>
+      </View>
     </View>
   );
 }
 
+// Mirrors the weight projection page's paceWarningCard
 const insightStyles = StyleSheet.create({
-  container: {
+  card: {
     flexDirection: "row",
+    gap: 10,
     alignItems: "flex-start",
-    backgroundColor: "#FAFAF5",
-    borderRadius: 12,
-    padding: 12,
+    borderRadius: 16,
+    padding: 14,
     marginTop: 10,
-    gap: 8,
+    borderWidth: 1,
   },
-  icon: {
-    fontSize: 16,
-    lineHeight: 20,
+  cardWarning: {
+    backgroundColor: "#FEF3C7",
+    borderColor: "#F59E0B",
   },
-  text: {
-    flex: 1,
-    fontFamily: "Inter-Variable",
+  cardNeutral: {
+    backgroundColor: "#FAFAF5",
+    borderColor: "rgba(26,26,20,0.08)",
+  },
+  title: {
+    fontFamily: "Chillax-SemiBold",
     fontSize: 13,
-    color: "#1A1A14",
-    lineHeight: 18,
+    marginBottom: 3,
+  },
+  body: {
+    fontFamily: "Inter-Variable",
+    fontSize: 12,
+    lineHeight: 17,
   },
 });
 
